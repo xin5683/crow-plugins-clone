@@ -50,6 +50,9 @@ Crow passes clone settings to the plugin as `PLUGIN_*` environment variables.
 
 The plugin also consumes standard `CI_*` values supplied by the pipeline runtime.
 
+[`plugin.yaml`](plugin.yaml) declares the settings for Crow, which checks a step's settings against it.
+A test fails when the file and the plugin's flags disagree.
+
 ### Repository and checkout
 
 | Setting              | Environment                                       | Description                                                                |

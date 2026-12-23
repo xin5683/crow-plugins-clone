@@ -10,7 +10,7 @@ depends_on:
 # Windows build.
 clone:
   git:
-    image: codefloe.com/crow-plugins/clone:1.2.2
+    image: codefloe.com/crow-plugins/clone:1.2.3
 
 labels:
   platform: windows/amd64
@@ -49,10 +49,11 @@ steps:
         $env:PATH = "$(Split-Path $dockerExe);$env:PATH"
         docker version
 
-        $repos = @(
-          'codefloe.com/crow-plugins/clone',
-          'codeberg.org/crow-plugins/clone'
-        )
+        # Codeberg only receives release tags; dev builds stay on Codefloe to save package quota.
+        $repos = @('codefloe.com/crow-plugins/clone')
+        if ($env:CI_PIPELINE_EVENT -eq 'tag') {
+          $repos += 'codeberg.org/crow-plugins/clone'
+        }
 
         $tags = @()
         if ($env:CI_PIPELINE_EVENT -eq 'tag') {
@@ -86,7 +87,9 @@ steps:
         }
 
         $env:CODEFLOE_TOKEN | docker login codefloe.com -u crowci-bot --password-stdin
-        $env:CODEBERG_TOKEN | docker login codeberg.org -u crowci-bot --password-stdin
+        if ($env:CI_PIPELINE_EVENT -eq 'tag') {
+          $env:CODEBERG_TOKEN | docker login codeberg.org -u crowci-bot --password-stdin
+        }
 
         docker build `
           --build-arg "CI_COMMIT_SHA=$env:CI_COMMIT_SHA" `

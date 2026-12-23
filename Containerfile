@@ -8,7 +8,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
   apk add --no-cache -q just git bash && \
   just build
 
-FROM reg.devxy.io/docker.io/library/alpine:3.24
+FROM reg.devxy.io/docker.io/library/alpine:3.25
 ARG HOME=/app
 
 ENV GODEBUG=netdns=go

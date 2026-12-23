@@ -1,0 +1,106 @@
+version: 1
+name: clone
+description: Clone the repository of a pipeline with Git, including submodules and LFS content.
+source: https://codefloe.com/crow-plugins/clone
+image: codefloe.com/crow-plugins/clone
+license: Apache-2.0
+categories: [source-control]
+platforms: [linux/amd64, linux/arm/v7, linux/arm64/v8, linux/ppc64le, linux/riscv64, linux/s390x]
+settings:
+  attempts:
+    type: integer
+    description: Number of attempts for each Git operation that talks to the remote.
+    default: 5
+  backoff:
+    type: string
+    description: Time to wait between two attempts.
+    default: 5s
+  branch:
+    type: string
+    description: Name of the branch to check out.
+  custom_cert_raw:
+    type: string
+    description: Base64-encoded custom certificate.
+  custom_ssl_path:
+    type: string
+    description: Path or URL of a custom certificate.
+    aliases: [custom_ssl_url]
+  depth:
+    type: integer
+    description: Clone depth. Without it, the whole history is cloned.
+  home:
+    type: string
+    description: Home directory for Git.
+  lfs:
+    type: boolean
+    description: Fetch LFS content if the repository has any.
+    default: true
+  merge_pull_request:
+    type: boolean
+    description: Merge the pull request's target branch into the checked-out commit.
+    default: false
+  object_format:
+    type: string
+    description: Object format (hash) of a new repository. Detected from the commit SHA when not set.
+    enum: [sha1, sha256]
+  partial:
+    type: boolean
+    description: Use a partial clone.
+    default: true
+  path:
+    type: string
+    description: Path to clone into. Defaults to the workspace.
+  recursive:
+    type: boolean
+    description: Clone submodules.
+    default: true
+  ref:
+    type: string
+    description: Git ref to check out.
+  remote:
+    type: string
+    description: URL to clone from. Defaults to the repository's clone URL.
+  remote_ssh:
+    type: string
+    description: SSH URL to clone from. Defaults to the repository's SSH clone URL.
+  safe_directory:
+    type: string
+    description: Directories Git treats as safe. Defaults to the workspace.
+  sha:
+    type: string
+    description: Commit SHA to check out. Defaults to the pipeline's commit.
+  skip_verify:
+    type: boolean
+    description: Skip TLS verification.
+    default: false
+  ssh_key:
+    type: string
+    description: Private SSH key for cloning over SSH.
+    secret: true
+  ssh_key_raw:
+    type: string
+    description: Base64-encoded private SSH key for cloning over SSH.
+    secret: true
+  submodule_override:
+    type: [string, object]
+    description: Map of submodule names to the URLs to clone them from.
+  submodules_partial:
+    type: boolean
+    description: Update submodules with a partial clone of depth 1.
+    default: true
+    aliases: [submodule_partial]
+  submodules_update_remote:
+    type: boolean
+    description: Update submodules to the latest commit of their remote branch.
+    default: false
+    aliases: [submodule_update_remote]
+  tags:
+    type: boolean
+    description: Fetch tags. Defaults to true for tag events and false otherwise.
+  target_branch:
+    type: string
+    description: Target branch of a pull request. Defaults to the pipeline's target branch.
+  use_ssh:
+    type: boolean
+    description: Clone over SSH.
+    default: false
