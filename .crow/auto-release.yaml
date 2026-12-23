@@ -1,0 +1,31 @@
+when:
+  - event: cron
+    cron: auto-release
+  - event: manual
+
+clone:
+  git:
+    image: codefloe.com/crow-plugins/clone:1.2.2
+    settings:
+      tags: true
+
+labels:
+  platform: linux/amd64
+
+steps:
+  auto-release:
+    image: codefloe.com/crow-plugins/auto-releaser:0.3.3
+    settings:
+      tag_after: 90d
+      ssh_key:
+        from_secret: crowci-bot-ssh-key
+      smtp_host:
+        from_secret: smtp_host
+      smtp_port: 587
+      smtp_username: bot@crowci.dev
+      smtp_password:
+        from_secret: smtp_password
+      smtp_from: bot@crowci.dev
+      smtp_to:
+        from_secret: auto-releaser-smtp-to
+      notify_on: tag_created,error

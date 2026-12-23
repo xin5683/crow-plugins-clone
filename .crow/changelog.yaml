@@ -1,0 +1,37 @@
+clone:
+  git:
+    image: codefloe.com/crow-plugins/clone:1.2.2
+    settings:
+      tags: true
+
+when:
+  event: [push, manual]
+  branch: ${CI_REPO_DEFAULT_BRANCH}
+
+labels:
+  platform: linux/amd64
+
+steps:
+  - name: 'Upcoming Changelog'
+    environment:
+      ISSUE_TOKEN:
+        from_secret: crowci_bot_token
+    image: reg.devxy.io/docker.io/thegeeklab/git-sv:3.0.7
+    commands: |
+      apk add -q --no-cache curl jq sed
+
+      git sv rn -o changelog.md
+
+      export RELEASE_NOTES=$(cat changelog.md)
+      export ISSUE_NUMBER=$(curl -s "${CI_FORGE_URL}/api/v1/repos/${CI_REPO}/issues?state=open&q=Changelog%20for%20upcoming%20version" \
+      | jq '[.[] | select(.title == "Changelog for upcoming version")]' | jq '.[0].number // empty')
+
+      echo $RELEASE_NOTES
+
+      JSON_DATA=$(echo "" | jq -Rs --arg title 'Changelog for upcoming version' --arg body "$(cat changelog.md)" '{title: $title, body: $body}')
+
+      if [ -z "$ISSUE_NUMBER" ]; then
+        curl -s -X POST "${CI_FORGE_URL}/api/v1/repos/${CI_REPO}/issues" -H "Authorization: token $ISSUE_TOKEN" -H "Content-Type: application/json" -d "$JSON_DATA"
+      else
+        curl -s -X PATCH "${CI_FORGE_URL}/api/v1/repos/${CI_REPO}/issues/$ISSUE_NUMBER" -H "Authorization: token $ISSUE_TOKEN" -H "Content-Type: application/json" -d "$JSON_DATA"
+      fi

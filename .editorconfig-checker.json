@@ -1,0 +1,15 @@
+{
+  "Exclude": [
+    ".git",
+    "go.mod",
+    "go.sum",
+    "vendor",
+    "fixtures",
+    "LICENSE",
+    "node_modules",
+    "_test.go",
+    "Makefile",
+    "Justfile",
+    "venv"
+  ]
+}

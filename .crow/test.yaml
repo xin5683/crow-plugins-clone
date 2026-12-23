@@ -1,0 +1,53 @@
+when:
+  - event: [pull_request, cron, tag, manual]
+  - event: push
+    branch:
+      - ${CI_REPO_DEFAULT_BRANCH}
+      - renovate/*
+
+variables:
+  - &golang 'reg.devxy.io/docker.io/library/golang:1.27-alpine'
+  - &golangci_lint 'reg.devxy.io/docker.io/golangci/golangci-lint:v2.15.0-alpine'
+
+labels:
+  platform: linux/amd64
+
+steps:
+  lint-dockerfile:
+    image: reg.devxy.io/docker.io/hadolint/hadolint:v2.12.1-beta-alpine
+    depends_on: []
+    commands:
+      - hadolint --ignore DL3003 --ignore DL3018 Containerfile
+    when:
+      path: 'Containerfile'
+
+  lint-markdown:
+    image: reg.devxy.io/docker.io/davidanson/markdownlint-cli2:v0.24.1
+    depends_on: []
+    commands:
+      - 'markdownlint-cli2 *.{md,markdown}'
+    when:
+      path: '*.{md,markdown}'
+
+  vendor:
+    image: *golang
+    depends_on: []
+    commands:
+      - apk add --no-cache -q git git-lfs just
+      - just vendor
+
+  lint-go:
+    image: *golangci_lint
+    depends_on:
+      - vendor
+    commands:
+      - golangci-lint run ./...
+
+  test:
+    image: *golang
+    depends_on:
+      - vendor
+    commands:
+      - apk add --no-cache -q git git-lfs just
+      - just vet
+      - just test

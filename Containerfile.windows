@@ -1,0 +1,74 @@
+# escape=`
+# Windows clone-plugin image (servercore runtime + MinGit + git-lfs).
+#
+# Published as a separate tag, e.g. codefloe.com/crow-plugins/clone:<ver>-windows-ltsc2022,
+# built on a Windows Docker host (see .crow/publish-windows.yaml).
+#
+# Runtime base is servercore (not nanoserver): `git submodule` shells out to a
+# POSIX helper via the MSYS2 sh.exe, which fails to start on nanoserver
+# (STATUS_ENTRYPOINT_NOT_FOUND) because nanoserver lacks Win32 APIs the MSYS2
+# runtime needs. servercore has them, so full git (incl. submodules) works.
+
+ARG WINDOWS_VERSION=ltsc2022
+ARG GO_VERSION=1.26
+
+# Build stage: compile plugin-clone.exe from source.
+FROM docker.io/library/golang:${GO_VERSION}-windowsservercore-${WINDOWS_VERSION} AS build
+WORKDIR C:\src
+ARG CI_COMMIT_SHA
+ARG CI_COMMIT_TAG
+COPY . .
+SHELL ["powershell", "-NoProfile", "-Command", "$ErrorActionPreference = 'Stop';"]
+RUN $version = $env:CI_COMMIT_TAG; `
+    if (-not $version) { `
+      $sha = $env:CI_COMMIT_SHA; `
+      if (-not $sha) { $sha = 'unknown' } `
+      $version = 'dev-' + $sha.Substring(0, [Math]::Min(10, $sha.Length)); `
+    } `
+    if ($version.StartsWith('v')) { $version = $version.Substring(1) } `
+    $env:CGO_ENABLED = '0'; `
+    go build -ldflags \"-s -w -X main.version=$version\" -o C:\out\plugin-clone.exe ./plugin
+
+# Tools stage: fetch MinGit + git-lfs (servercore has PowerShell).
+FROM mcr.microsoft.com/windows/servercore:${WINDOWS_VERSION} AS tools
+SHELL ["powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';"]
+ARG GIT_VERSION=2.50.0
+ARG GIT_LFS_VERSION=3.6.1
+ENV GIT_VERSION=$GIT_VERSION
+ENV GIT_LFS_VERSION=$GIT_LFS_VERSION
+# hadolint ignore=SC1001
+RUN Invoke-WebRequest -UseBasicParsing `
+      -Uri \"https://github.com/git-for-windows/git/releases/download/v$($env:GIT_VERSION).windows.1/MinGit-$($env:GIT_VERSION)-64-bit.zip\" `
+      -OutFile C:\mingit.zip; `
+    Expand-Archive -Path C:\mingit.zip -DestinationPath C:\git -Force
+# hadolint ignore=SC1001
+RUN Invoke-WebRequest -UseBasicParsing `
+      -Uri \"https://github.com/git-lfs/git-lfs/releases/download/v$($env:GIT_LFS_VERSION)/git-lfs-windows-amd64-v$($env:GIT_LFS_VERSION).zip\" `
+      -OutFile C:\lfs.zip; `
+    Expand-Archive -Path C:\lfs.zip -DestinationPath C:\lfs -Force; `
+    $exe = Get-ChildItem -Path C:\lfs -Recurse -Filter git-lfs.exe | Select-Object -First 1; `
+    Copy-Item $exe.FullName -Destination C:\git\cmd\git-lfs.exe -Force
+
+# Runtime stage.
+FROM mcr.microsoft.com/windows/servercore:${WINDOWS_VERSION}
+SHELL ["cmd", "/S", "/C"]
+COPY --from=tools C:\git C:\git
+COPY --from=build C:\out\plugin-clone.exe C:\bin\plugin-clone.exe
+# hadolint ignore=DL3066
+USER ContainerAdministrator
+RUN setx /M PATH "C:\git\cmd;C:\git\usr\bin;C:\bin;%PATH%"
+RUN C:\bin\plugin-clone.exe --version && `
+    C:\git\cmd\git.exe --version && `
+    C:\git\cmd\git.exe lfs version && `
+    C:\git\usr\bin\ssh.exe -V
+# Disable schannel certificate-revocation checks for every git invocation: on
+# locked-down build hosts the CRL/OCSP endpoints are unreachable and clones fail
+# with CRYPT_E_REVOCATION_OFFLINE. schannelCheckRevoke is only honoured when the
+# schannel backend is selected explicitly, so set both. Injected via git's
+# config-from-environment so it applies regardless of config-file location.
+ENV GIT_CONFIG_COUNT=2 `
+    GIT_CONFIG_KEY_0=http.sslBackend `
+    GIT_CONFIG_VALUE_0=schannel `
+    GIT_CONFIG_KEY_1=http.schannelCheckRevoke `
+    GIT_CONFIG_VALUE_1=false
+ENTRYPOINT ["C:\\bin\\plugin-clone.exe"]

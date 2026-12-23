@@ -1,0 +1,71 @@
+when:
+  - event: tag
+
+depends_on:
+  - test
+
+labels:
+  platform: linux/amd64
+
+variables:
+  - &golang 'reg.devxy.io/docker.io/library/golang:1.27-alpine'
+  - &build_plugin 'codefloe.com/crow-plugins/docker-buildx:2.7.0'
+  - &build_args 'CI_COMMIT_SHA=${CI_COMMIT_SHA},CI_COMMIT_BRANCH=${CI_COMMIT_BRANCH},CI_COMMIT_TAG=${CI_COMMIT_TAG}'
+  - base_settings: &base_buildx_settings
+      platforms: 'linux/amd64,linux/arm/v7,linux/arm64/v8,linux/ppc64le,linux/riscv64,linux/s390x'
+      dockerfile: Containerfile
+      auto_tag: true
+      repo: codeberg.org/${CI_REPO},codefloe.com/${CI_REPO}
+  - login_setting: &login_setting
+      - registry: https://codeberg.org
+        username: crowci-bot
+        password:
+          from_secret: codeberg_bot_token
+      - registry: https://codefloe.com
+        username: crowci-bot
+        password:
+          from_secret: crowci_bot_token
+
+steps:
+  vendor:
+    image: *golang
+    commands:
+      - apk add --no-cache -q git git-lfs just
+      - just vendor
+
+  'Build binaries':
+    image: *golang
+    commands:
+      - apk add --no-cache -q git git-lfs just bash
+      - just release
+      - ls -la release/
+
+  'Publish image':
+    image: *build_plugin
+    settings:
+      <<: *base_buildx_settings
+      logins: *login_setting
+
+  'Create changelog':
+    image: reg.devxy.io/docker.io/thegeeklab/git-sv:3.0.7
+    commands:
+      - apk add --no-cache -q sed
+      - git sv current-version
+      - git sv release-notes -t ${CI_COMMIT_TAG} -o CHANGELOG.md
+      - sed -i '1,2d' CHANGELOG.md # remove version
+      - cat CHANGELOG.md
+    when:
+      event: tag
+
+  'Create release':
+    image: reg.devxy.io/docker.io/woodpeckerci/plugin-release:1.0.0
+    settings:
+      note: CHANGELOG.md
+      api_key:
+        from_secret: crowci_bot_token
+      files:
+        - dist/*.tar.gz
+        - release/*
+      title: ${CI_COMMIT_TAG}
+    when:
+      event: tag

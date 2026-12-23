@@ -1,0 +1,102 @@
+when:
+  - event: manual
+  - event: tag
+
+depends_on:
+  - test
+
+# Pin a clone image that has a published Windows variant (crow rewrites the tag
+# to <tag>-windows-ltsc2022 on Windows agents); the default clone image has no
+# Windows build.
+clone:
+  git:
+    image: codefloe.com/crow-plugins/clone:1.2.2
+
+labels:
+  platform: windows/amd64
+
+variables:
+  - &windows_image 'mcr.microsoft.com/powershell:windowsservercore-ltsc2022'
+  - &windows_suffix 'windows-ltsc2022'
+  # renovate: datasource=github-releases depName=docker/cli
+  - &docker_version '29.5.3'
+
+steps:
+  build-and-publish-windows-clone:
+    image: *windows_image
+    pull: true
+    volumes:
+      - '\\.\pipe\docker_engine:\\.\pipe\docker_engine'
+    environment:
+      DOCKER_VERSION: *docker_version
+      WINDOWS_SUFFIX: *windows_suffix
+      CODEFLOE_TOKEN:
+        from_secret: crowci_bot_token
+      CODEBERG_TOKEN:
+        from_secret: codeberg_bot_token
+    commands:
+      - |
+        $ErrorActionPreference = 'Stop'
+
+        # docker CLI (the daemon is reached via the mounted named pipe)
+        $dockerDir = Join-Path $env:TEMP 'docker-cli'
+        $dockerExe = Join-Path $dockerDir 'docker\docker.exe'
+        if (-not (Test-Path $dockerExe)) {
+          $zip = Join-Path $env:TEMP "docker-$env:DOCKER_VERSION.zip"
+          Invoke-WebRequest -UseBasicParsing -Uri "https://download.docker.com/win/static/stable/x86_64/docker-$env:DOCKER_VERSION.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dockerDir -Force
+        }
+        $env:PATH = "$(Split-Path $dockerExe);$env:PATH"
+        docker version
+
+        $repos = @(
+          'codefloe.com/crow-plugins/clone',
+          'codeberg.org/crow-plugins/clone'
+        )
+
+        $tags = @()
+        if ($env:CI_PIPELINE_EVENT -eq 'tag') {
+          if (-not $env:CI_COMMIT_TAG) {
+            throw 'CI_COMMIT_TAG is required for tag builds'
+          }
+          $version = $env:CI_COMMIT_TAG.TrimStart('v')
+          $versionParts = $version.Split('.')
+          $tags += "$version-$env:WINDOWS_SUFFIX"
+          if ($versionParts.Length -ge 2) {
+            $tags += "$($versionParts[0]).$($versionParts[1])-$env:WINDOWS_SUFFIX"
+          }
+          if ($versionParts.Length -ge 1) {
+            $tags += "$($versionParts[0])-$env:WINDOWS_SUFFIX"
+          }
+        } else {
+          $tags += "dev-$env:WINDOWS_SUFFIX"
+          $tags += "manual-$($env:CI_COMMIT_SHA.Substring(0, 10))-$env:WINDOWS_SUFFIX"
+        }
+
+        $imageTags = @()
+        foreach ($repo in $repos) {
+          foreach ($tag in $tags) {
+            $imageTags += "$repo`:$tag"
+          }
+        }
+
+        $tagArgs = @()
+        foreach ($imageTag in $imageTags) {
+          $tagArgs += @('-t', $imageTag)
+        }
+
+        $env:CODEFLOE_TOKEN | docker login codefloe.com -u crowci-bot --password-stdin
+        $env:CODEBERG_TOKEN | docker login codeberg.org -u crowci-bot --password-stdin
+
+        docker build `
+          --build-arg "CI_COMMIT_SHA=$env:CI_COMMIT_SHA" `
+          --build-arg "CI_COMMIT_TAG=$env:CI_COMMIT_TAG" `
+          --build-arg "WINDOWS_VERSION=ltsc2022" `
+          --build-arg "GO_VERSION=1.26" `
+          @tagArgs `
+          -f Containerfile.windows `
+          .
+
+        foreach ($imageTag in $imageTags) {
+          docker push $imageTag
+        }
