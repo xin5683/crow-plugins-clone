@@ -32,8 +32,10 @@ steps:
       WINDOWS_SUFFIX: *windows_suffix
       CODEFLOE_TOKEN:
         from_secret: crowci_bot_token
-      CODEBERG_TOKEN:
-        from_secret: codeberg_bot_token
+      DOCKERHUB_USERNAME:
+        from_secret: dockerhub_push_username
+      DOCKERHUB_TOKEN:
+        from_secret: dockerhub_push_token
     commands:
       - |
         $ErrorActionPreference = 'Stop'
@@ -49,10 +51,9 @@ steps:
         $env:PATH = "$(Split-Path $dockerExe);$env:PATH"
         docker version
 
-        # Codeberg only receives release tags; dev builds stay on Codefloe to save package quota.
         $repos = @('codefloe.com/crow-plugins/clone')
         if ($env:CI_PIPELINE_EVENT -eq 'tag') {
-          $repos += 'codeberg.org/crow-plugins/clone'
+          $repos += 'docker.io/crowci/plugin-clone'
         }
 
         $tags = @()
@@ -88,7 +89,7 @@ steps:
 
         $env:CODEFLOE_TOKEN | docker login codefloe.com -u crowci-bot --password-stdin
         if ($env:CI_PIPELINE_EVENT -eq 'tag') {
-          $env:CODEBERG_TOKEN | docker login codeberg.org -u crowci-bot --password-stdin
+          $env:DOCKERHUB_TOKEN | docker login docker.io -u $env:DOCKERHUB_USERNAME --password-stdin
         }
 
         docker build `

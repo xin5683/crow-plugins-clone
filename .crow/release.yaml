@@ -15,16 +15,17 @@ variables:
       platforms: 'linux/amd64,linux/arm/v7,linux/arm64/v8,linux/ppc64le,linux/riscv64,linux/s390x'
       dockerfile: Containerfile
       auto_tag: true
-      repo: codeberg.org/${CI_REPO},codefloe.com/${CI_REPO}
+      repo: codefloe.com/${CI_REPO},docker.io/crowci/plugin-clone
   - login_setting: &login_setting
-      - registry: https://codeberg.org
-        username: crowci-bot
-        password:
-          from_secret: codeberg_bot_token
       - registry: https://codefloe.com
         username: crowci-bot
         password:
           from_secret: crowci_bot_token
+      - registry: https://index.docker.io/v1/
+        username:
+          from_secret: dockerhub_push_username
+        password:
+          from_secret: dockerhub_push_token
 
 steps:
   vendor:

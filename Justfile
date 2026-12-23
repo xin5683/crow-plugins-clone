@@ -3,7 +3,7 @@ goos := env_var_or_default("GOOS", "linux")
 goarch := env_var_or_default("GOARCH", "amd64")
 targetos := env_var_or_default("TARGETOS", goos)
 targetarch := env_var_or_default("TARGETARCH", goarch)
-dev_image_repositories := env_var_or_default("DEV_IMAGE_REPOSITORIES", "codefloe.com/crow-plugins/clone,codeberg.org/crow-plugins/clone")
+dev_image_repositories := env_var_or_default("DEV_IMAGE_REPOSITORIES", "codefloe.com/crow-plugins/clone")
 dev_image_platforms := env_var_or_default("DEV_IMAGE_PLATFORMS", "linux/amd64,linux/arm/v7,linux/arm64/v8,linux/ppc64le,linux/riscv64,linux/s390x")
 
 # Binary suffix for Windows
