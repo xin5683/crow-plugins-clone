@@ -1,0 +1,288 @@
+
+name: Sync Crow Tags
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-crow-tags
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync Crow upstream tags
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout current repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Git LFS
+        run: |
+          set -e
+
+          if ! command -v git-lfs >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y git-lfs
+          fi
+
+          git lfs install --local
+          git lfs version
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch upstream v* tags
+        run: |
+          set -e
+
+          git remote add upstream https://codefloe.com/crow-plugins/clone.git
+
+          # 只获取 v 开头的 Tag，不获取其他 Tag
+          git fetch --no-tags upstream \
+            '+refs/tags/v*:refs/upstream-tags/v*'
+
+      - name: Sync tags and Git LFS
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # -----------------------------------------
+          # 1. 获取所有 v* Tag，按版本号升序排列
+          # -----------------------------------------
+
+          mapfile -t all_v_tags < <(
+            git for-each-ref \
+              --sort=version:refname \
+              --format='%(refname:strip=2)' \
+              refs/upstream-tags
+          )
+
+          if [[ ${#all_v_tags[@]} -eq 0 ]]; then
+            echo "No v* tags found upstream."
+            echo "count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Found ${#all_v_tags[@]} upstream v* tags."
+
+          # -----------------------------------------
+          # 2. 判断 crow 分支是否已经存在
+          # -----------------------------------------
+
+          remote_head="$(git ls-remote --heads origin refs/heads/crow)"
+
+          initial_sync=false
+          new_head=""
+
+          if [[ -n "$remote_head" ]]; then
+            echo "Existing crow branch found. Incremental sync."
+
+            git fetch origin \
+              refs/heads/crow:refs/remotes/origin/crow
+
+            new_head="$(git rev-parse refs/remotes/origin/crow)"
+          else
+            echo "No crow branch found. Initial sync."
+            initial_sync=true
+          fi
+
+          # -----------------------------------------
+          # 3. 读取同步基线和已同步 Tag
+          # -----------------------------------------
+
+          declare -A baseline_tags=()
+          declare -A synced_tags=()
+
+          if [[ "$initial_sync" == false ]]; then
+
+            # 根 Commit 中记录着首次运行时的全部 v* Tag
+            root_commit="$(
+              git rev-list --max-parents=0 "$new_head" | head -n 1
+            )"
+
+            while IFS= read -r tag; do
+              [[ -n "$tag" ]] && baseline_tags["$tag"]=1
+            done < <(
+              git show -s --format=%B "$root_commit" |
+              sed -n 's/^Initial-Sync-Baseline-Tag: //p'
+            )
+
+            # 读取历史中已经提交的 Tag
+            while IFS= read -r tag; do
+              [[ -n "$tag" ]] && synced_tags["$tag"]=1
+            done < <(
+              git log "$new_head" --format=%B |
+              sed -n 's/^Upstream-Tag: //p'
+            )
+
+          fi
+
+          # -----------------------------------------
+          # 4. 确定本次需要同步的 Tag
+          # -----------------------------------------
+
+          if [[ "$initial_sync" == true ]]; then
+
+            echo "Initial sync: only the latest 3 versions."
+
+            if [[ ${#all_v_tags[@]} -gt 3 ]]; then
+              selected_tags=("${all_v_tags[@]: -3}")
+            else
+              selected_tags=("${all_v_tags[@]}")
+            fi
+
+          else
+
+            echo "Incremental sync: checking newly created tags."
+
+            selected_tags=("${all_v_tags[@]}")
+
+          fi
+
+          # -----------------------------------------
+          # 5. 逐个同步 Tag
+          # -----------------------------------------
+
+          count=0
+
+          for tag in "${selected_tags[@]}"; do
+
+            # 双重保护：只处理小写 v 开头的 Tag
+            if [[ ! "$tag" == v* ]]; then
+              echo "Skipping non-version tag: $tag"
+              continue
+            fi
+
+            # 增量同步时，首次运行时已经存在的 Tag 全部跳过
+            if [[ "$initial_sync" == false ]] &&
+               [[ -n "${baseline_tags[$tag]+x}" ]]; then
+              echo "Skipping initial baseline tag: $tag"
+              continue
+            fi
+
+            # 已经同步过的 Tag 不重复提交
+            if [[ -n "${synced_tags[$tag]+x}" ]]; then
+              echo "Already synced: $tag"
+              continue
+            fi
+
+            tag_ref="refs/upstream-tags/$tag"
+
+            upstream_commit="$(git rev-parse "${tag_ref}^{commit}")"
+            upstream_tree="$(git rev-parse "${tag_ref}^{tree}")"
+
+            echo "=================================="
+            echo "Syncing: $tag"
+            echo "Upstream commit: $upstream_commit"
+            echo "=================================="
+
+            # ---------------------------------------
+            # 5.1 下载该版本对应的 Git LFS 对象
+            # ---------------------------------------
+
+            git lfs fetch upstream "$upstream_commit"
+
+            # ---------------------------------------
+            # 5.2 创建对应的快照 Commit
+            # ---------------------------------------
+
+            message_file="$(mktemp)"
+
+            {
+              printf 'Sync upstream tag: %s\n\n' "$tag"
+              printf 'Upstream-Commit: %s\n' "$upstream_commit"
+              printf 'Upstream-Tag: %s\n' "$tag"
+
+              # 在第一次同步的根 Commit 中保存完整基线
+              # 防止后续运行补同步首次跳过的旧版本
+              if [[ "$initial_sync" == true ]] &&
+                 [[ -z "$new_head" ]]; then
+
+                printf '\n'
+                for baseline_tag in "${all_v_tags[@]}"; do
+                  printf 'Initial-Sync-Baseline-Tag: %s\n' "$baseline_tag"
+                done
+              fi
+
+            } > "$message_file"
+
+            if [[ -n "$new_head" ]]; then
+
+              new_head="$(
+                git commit-tree "$upstream_tree" \
+                  -p "$new_head" \
+                  < "$message_file"
+              )"
+
+            else
+
+              new_head="$(
+                git commit-tree "$upstream_tree" \
+                  < "$message_file"
+              )"
+
+            fi
+
+            rm -f "$message_file"
+
+            # ---------------------------------------
+            # 5.3 上传当前版本所需的 Git LFS 对象
+            # ---------------------------------------
+
+            # 建立临时本地引用，让 git lfs push
+            # 可以定位刚刚生成的快照 Commit。
+            # 不会将这个临时引用推送到 GitHub。
+            tmp_ref="refs/heads/crow-lfs-${GITHUB_RUN_ID}-${count}"
+
+            git update-ref "$tmp_ref" "$new_head"
+
+            git lfs push origin "$tmp_ref"
+
+            git update-ref -d "$tmp_ref"
+
+            # ---------------------------------------
+            # 5.4 记录同步状态
+            # ---------------------------------------
+
+            synced_tags["$tag"]=1
+
+            count=$((count + 1))
+
+            echo "Completed: $tag"
+
+          done
+
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+          # -----------------------------------------
+          # 6. 推送 crow 分支
+          # -----------------------------------------
+
+          if [[ "$count" -eq 0 ]]; then
+            echo "No new tags to synchronize."
+            exit 0
+          fi
+
+          echo "Pushing $count new tag commits to crow..."
+
+          git push origin "$new_head:refs/heads/crow"
+
+          echo "Successfully synchronized $count tags."
+
+      - name: Job Summary
+        if: always()
+        run: |
+          echo "## Crow upstream synchronization" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Upstream: https://codefloe.com/crow-plugins/clone.git" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Target branch: crow" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Synchronized tags: ${{ steps.sync.outputs.count || 'N/A' }}" >> "$GITHUB_STEP_SUMMARY"
