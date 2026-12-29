@@ -60,6 +60,7 @@ func run(ctx context.Context, c *cli.Command) error {
 			Submodules:       c.String("submodule-override"),
 			SubmodulePartial: c.Bool("submodule-partial"),
 			Lfs:              c.Bool("lfs"),
+			LfsCacheDir:      c.String("lfs-cache-dir"),
 			Branch:           c.String("branch"),
 			MergePullRequest: c.Bool("merge-pull-request"),
 			Partial:          c.Bool("partial"),

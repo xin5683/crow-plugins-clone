@@ -691,24 +691,53 @@ func TestUpdateSubmodules(t *testing.T) {
 	}
 }
 
-func TestPullSubmoduleLFS(t *testing.T) {
-	expected := []string{
-		"git",
-		"submodule",
-		"foreach",
-		"--recursive",
-		"git",
-		"lfs",
-		"pull",
+func TestLFSCommands(t *testing.T) {
+	const cacheDir = "/var/cache/git-lfs"
+	testdata := []struct {
+		name string
+		cmd  *exec.Cmd
+		exp  []string
+	}{
+		{
+			name: "fetch",
+			cmd:  fetchLFS(""),
+			exp:  []string{"git", "lfs", "fetch"},
+		},
+		{
+			name: "fetch with cache directory",
+			cmd:  fetchLFS(cacheDir),
+			exp:  []string{"git", "-c", "lfs.storage=" + cacheDir, "lfs", "fetch"},
+		},
+		{
+			name: "checkout",
+			cmd:  checkoutLFS(""),
+			exp:  []string{"git", "lfs", "checkout"},
+		},
+		{
+			name: "checkout with cache directory",
+			cmd:  checkoutLFS(cacheDir),
+			exp:  []string{"git", "-c", "lfs.storage=" + cacheDir, "lfs", "checkout"},
+		},
+		{
+			name: "pull submodules",
+			cmd:  pullSubmoduleLFS(""),
+			exp:  []string{"git", "submodule", "foreach", "--recursive", "git", "lfs", "pull"},
+		},
+		{
+			name: "pull submodules with cache directory",
+			cmd:  pullSubmoduleLFS(cacheDir),
+			exp: []string{
+				"git", "-c", "lfs.storage=" + cacheDir,
+				"submodule", "foreach", "--recursive", "git", "lfs", "pull",
+			},
+		},
 	}
-	command := pullSubmoduleLFS()
-	if len(command.Args) != len(expected) {
-		t.Fatalf("Expected: %s, got %s", expected, command.Args)
-	}
-	for i := range command.Args {
-		if command.Args[i] != expected[i] {
-			t.Errorf("Expected: %s, got %s", expected, command.Args)
-		}
+	for _, td := range testdata {
+		t.Run(td.name, func(t *testing.T) {
+			if !reflect.DeepEqual(td.cmd.Args, td.exp) {
+				t.Errorf("Expected: %s, got %s", td.exp, td.cmd.Args)
+			}
+		})
 	}
 }
 

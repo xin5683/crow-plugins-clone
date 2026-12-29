@@ -109,6 +109,10 @@ Downloaded certificates must return a successful HTTP status within 30 seconds a
 | `submodule_update_remote` | `PLUGIN_SUBMODULES_UPDATE_REMOTE`, `PLUGIN_SUBMODULE_UPDATE_REMOTE` | Updates submodules to their remote-tracking revisions.                                       |
 | `submodule_partial`       | `PLUGIN_SUBMODULES_PARTIAL`, `PLUGIN_SUBMODULE_PARTIAL`             | Uses shallow submodule clones and defaults to `true`.                                        |
 | `lfs`                     | `PLUGIN_LFS`                                                        | Retrieves Git LFS content in the repository and recursive submodules and defaults to `true`. |
+| `lfs_cache_dir`           | `PLUGIN_LFS_CACHE_DIR`                                              | Sets the Git LFS storage directory (`lfs.storage`) for the repository and submodules.        |
+
+`lfs_cache_dir` defaults to each repository's `.git/lfs` directory.
+Set an absolute path on a persistent volume to reuse LFS objects across pipelines; Git LFS stores its objects and logs below this directory.
 
 Nested submodule overrides can use a complete path such as `parent/other_dir/nested`.
 

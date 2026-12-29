@@ -38,6 +38,7 @@ type (
 		CustomCert       string
 		CustomCertRaw    string
 		Lfs              bool
+		LfsCacheDir      string
 		Branch           string
 		BranchExplicit   bool
 		MergePullRequest bool

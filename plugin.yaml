@@ -35,6 +35,9 @@ settings:
     type: boolean
     description: Fetch LFS content if the repository has any.
     default: true
+  lfs_cache_dir:
+    type: string
+    description: Directory used to store Git LFS objects. Defaults to each repository's .git/lfs directory.
   merge_pull_request:
     type: boolean
     description: Merge the pull request's target branch into the checked-out commit.

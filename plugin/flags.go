@@ -139,6 +139,11 @@ var globalFlags = []cli.Flag{
 		Value:   true,
 	},
 	&cli.StringFlag{
+		Name:    "lfs-cache-dir",
+		Usage:   "directory used to store Git LFS objects",
+		Sources: cli.EnvVars("PLUGIN_LFS_CACHE_DIR"),
+	},
+	&cli.StringFlag{
 		Name:  "env-file",
 		Usage: "source env file",
 	},

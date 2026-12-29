@@ -213,7 +213,7 @@ func (p Plugin) Exec() error {
 				return err
 			}
 			if p.Config.Lfs {
-				if err := p.runCmds([]*exec.Cmd{pullSubmoduleLFS()}); err != nil {
+				if err := p.runCmds([]*exec.Cmd{pullSubmoduleLFS(p.Config.LfsCacheDir)}); err != nil {
 					return err
 				}
 			}
@@ -221,7 +221,7 @@ func (p Plugin) Exec() error {
 	}
 
 	if p.Config.Lfs {
-		if err := p.runCmds([]*exec.Cmd{fetchLFS(), checkoutLFS()}); err != nil {
+		if err := p.runCmds([]*exec.Cmd{fetchLFS(p.Config.LfsCacheDir), checkoutLFS(p.Config.LfsCacheDir)}); err != nil {
 			return err
 		}
 	}
@@ -576,24 +576,34 @@ func switchBranch(branch string) *exec.Cmd {
 	), defaultEnvVars...)
 }
 
-func fetchLFS() *exec.Cmd {
-	return appendEnv(exec.Command(
-		"git", "lfs",
-		"fetch",
-	), defaultEnvVars...)
+// lfsStorageConfig returns the git arguments that configure the LFS storage
+// directory. A command-level setting is used because it applies to the main
+// repository and nested submodules alike, and it takes precedence over the
+// repository's own configuration.
+func lfsStorageConfig(cacheDir string) []string {
+	if cacheDir == "" {
+		return nil
+	}
+	return []string{"-c", "lfs.storage=" + cacheDir}
 }
 
-func checkoutLFS() *exec.Cmd {
-	return appendEnv(exec.Command(
-		"git", "lfs",
-		"checkout",
-	), defaultEnvVars...)
+func lfsCommand(cacheDir string, args ...string) *exec.Cmd {
+	gitArgs := append(lfsStorageConfig(cacheDir), "lfs")
+	gitArgs = append(gitArgs, args...)
+	return appendEnv(exec.Command("git", gitArgs...), defaultEnvVars...)
 }
 
-func pullSubmoduleLFS() *exec.Cmd {
-	return appendEnv(exec.Command(
-		"git", "submodule", "foreach", "--recursive", "git", "lfs", "pull",
-	), defaultEnvVars...)
+func fetchLFS(cacheDir string) *exec.Cmd {
+	return lfsCommand(cacheDir, "fetch")
+}
+
+func checkoutLFS(cacheDir string) *exec.Cmd {
+	return lfsCommand(cacheDir, "checkout")
+}
+
+func pullSubmoduleLFS(cacheDir string) *exec.Cmd {
+	args := append(lfsStorageConfig(cacheDir), "submodule", "foreach", "--recursive", "git", "lfs", "pull")
+	return appendEnv(exec.Command("git", args...), defaultEnvVars...)
 }
 
 // fetch returns git command that fetches from origin. If tags is true
