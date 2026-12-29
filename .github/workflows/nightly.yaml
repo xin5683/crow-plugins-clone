@@ -1,0 +1,74 @@
+name: Build and publish nightly
+
+on:
+  push:
+    branches:
+      - crow_gtee
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up just
+        uses: extractions/setup-just@v4
+
+      - name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: |
+          mkdir -p release
+          VERSION=nightly TARGETOS=${{ matrix.goos }} TARGETARCH=${{ matrix.goarch }} just build
+
+      - name: Upload ${{ matrix.goos }}/${{ matrix.goarch }} artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.goos }}-${{ matrix.goarch }}
+          path: release/plugin-clone
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifact
+
+      - name: Assemble release assets
+        run: |
+          mkdir -p dist
+          for dir in artifact/*/; do
+            platform=$(basename "$dir")
+            mv "$dir/plugin-clone" "dist/${platform}_plugin-clone"
+          done
+          ls -la dist/
+
+      - name: Publish rolling release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: nightly
+          name: nightly
+          body: Rolling build of commit ${{ github.sha }}. This release is updated in place; only the latest binaries are kept.
+          files: |
+            dist/linux-amd64_plugin-clone
+            dist/linux-arm64_plugin-clone
+          make_latest: true
